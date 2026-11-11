@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.tar
+.coverage
+
+.env
+*.key
+*.pem
+__pycache__/
+*.py[cod]
+node_modules/
+var/
