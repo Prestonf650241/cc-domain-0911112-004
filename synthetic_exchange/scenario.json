@@ -56,6 +56,30 @@
           }
         }
       ]
+    },
+    {
+      "path": "/weak",
+      "responses": [
+        {
+          "body": "weak validator body",
+          "headers": {
+            "ETag": "W/\"weak-1\""
+          }
+        }
+      ],
+      "ranges": true
+    },
+    {
+      "path": "/past-end",
+      "responses": [
+        {
+          "body": "tiny",
+          "headers": {
+            "ETag": "\"small\""
+          }
+        }
+      ],
+      "ranges": true
     }
   ]
 }

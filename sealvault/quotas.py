@@ -8,8 +8,12 @@ def initialize(db):
 
 def usage(db):
     objects = db.one('SELECT COUNT(*) AS objects,COALESCE(SUM(size),0) AS bytes FROM objects')
-    staging = db.scalar("SELECT COALESCE(SUM(total_size),0) FROM staging WHERE state='receiving' AND expires_at>?", (db.clock(),))
-    return {**objects, 'reserved_staging_bytes': staging}
+    staging = db.scalar("SELECT COALESCE(SUM(total_size),0) FROM staging WHERE state='receiving' AND expires_at>? ", (db.clock(),))
+    fetch_table = db.one("SELECT name FROM sqlite_master WHERE name='fetches'")
+    fetch_bytes = 0
+    if fetch_table:
+        fetch_bytes = db.scalar("SELECT COALESCE(SUM(end_offset-start_offset+1),0) FROM fetch_ranges WHERE fetch_id IN (SELECT fetch_id FROM fetches WHERE state='receiving' AND expires_at>?)", (db.clock(),)) or 0
+    return {**objects, 'reserved_staging_bytes': staging, 'reserved_fetch_bytes': fetch_bytes}
 
 
 def get(db):
@@ -31,7 +35,8 @@ def configure(db, expected_revision, max_bytes, max_objects, max_staging_bytes, 
         if revision != expected_revision:
             fail('quota_revision', 'Storage quota revision changed')
         current = prior['usage']
-        if max_bytes < current['bytes'] or max_objects < current['objects'] or max_staging_bytes < current['reserved_staging_bytes']:
+        reserved = current['reserved_staging_bytes'] + current['reserved_fetch_bytes']
+        if max_bytes < current['bytes'] or max_objects < current['objects'] or max_staging_bytes < reserved:
             fail('quota_below_usage', 'Quota cannot be set below current usage or active reservations')
         db.execute('INSERT INTO storage_limits VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,max_bytes=excluded.max_bytes,max_objects=excluded.max_objects,max_staging_bytes=excluded.max_staging_bytes', (revision + 1, max_bytes, max_objects, max_staging_bytes))
         db.log('quota.configured', {'revision': revision + 1, 'actor': actor, 'reason': reason})
@@ -52,3 +57,9 @@ def stage_capacity(db, additional_bytes):
     report = get(db)
     if report['limits'] is not None and report['usage']['reserved_staging_bytes'] + additional_bytes > report['limits']['max_staging_bytes']:
         fail('quota_staging', 'Staging reservation would exceed quota')
+
+
+def fetch_capacity(db, additional_bytes):
+    report = get(db)
+    if report['limits'] is not None and report['usage']['reserved_fetch_bytes'] + additional_bytes > report['limits']['max_staging_bytes']:
+        fail('quota_fetch', 'Fetch staging reservation would exceed quota')

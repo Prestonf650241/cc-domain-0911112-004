@@ -95,5 +95,13 @@ class Collector:
             for session in sessions:
                 self.db.execute("UPDATE staging SET state='expired' WHERE session_id=?", (session['session_id'],))
                 self.db.execute('DELETE FROM stage_chunks WHERE session_id=?', (session['session_id'],))
-            self.db.log('gc.temporary_expired', {'actor': actor, 'pins': [row['pin_id'] for row in pins], 'sessions': [row['session_id'] for row in sessions]})
-            return {'pins': len(pins), 'sessions': len(sessions)}
+            expired_fetches = []
+            fetch_table = self.db.one("SELECT name FROM sqlite_master WHERE name='fetches'")
+            if fetch_table:
+                targets = self.db.all("SELECT fetch_id FROM fetches WHERE state='receiving' AND expires_at<=?", (now,))
+                for row in targets:
+                    self.db.execute("UPDATE fetches SET state='expired' WHERE fetch_id=?", (row['fetch_id'],))
+                    self.db.execute('DELETE FROM fetch_ranges WHERE fetch_id=?', (row['fetch_id'],))
+                    expired_fetches.append(row['fetch_id'])
+            self.db.log('gc.temporary_expired', {'actor': actor, 'pins': [row['pin_id'] for row in pins], 'sessions': [row['session_id'] for row in sessions], 'fetches': expired_fetches})
+            return {'pins': len(pins), 'sessions': len(sessions), 'fetches': expired_fetches}
